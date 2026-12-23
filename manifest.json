@@ -8,6 +8,14 @@
     "category": "Live TV",
     "versions": [
       {
+        "version": "1.1.0.0",
+        "changelog": "**Full Changelog**: https://github.com/mwongj/jellyfin-live-sections/compare/v1.0.0.0...v1.1.0.0",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://github.com/mwongj/jellyfin-live-sections/releases/download/v1.1.0.0/live-sections_1.1.0.0.zip",
+        "checksum": "f9838df4d647543076f449d923beb4c8",
+        "timestamp": "2026-12-23T21:28:14Z"
+      },
+      {
         "version": "1.0.0.0",
         "changelog": "**Full Changelog**: https://github.com/mwongj/jellyfin-live-sections/commits/v1.0.0.0",
         "targetAbi": "12.4.0.0",
