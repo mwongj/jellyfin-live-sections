@@ -33,16 +33,20 @@ Each section creates an empty collection of the same name. Leave it empty: the p
 
 ## Settings
 
+Sections and their parts are collapsible. Point at a **?** in the settings page to see what a setting does.
+
 | Setting | What it does |
 | --- | --- |
+| Channel groups | The groups in your playlist that the row draws from |
+| Group not in the list? | Adds a group by name when it isn't in the playlist right now, such as a game group between events |
 | Show this row | **When events air**, **Always**, or **During set hours** |
 | Show events starting within | How early an upcoming event appears. It is marked "Upcoming:" and sorted after live ones |
 | When an event runs past its guide end time | Keep it until its channel leaves the playlist, or remove it on time |
 | Hours | Time ranges with days of the week. A range can run past midnight |
 | Include channels that have no guide data | Shows such channels by name |
 | Ignore programs whose title matches | A regular expression for placeholder programs, such as `^(No event\|Game complete)` |
-| Time zone | Applies to the hours of every section, for every user |
-| Download the guide on every guide refresh | Jellyfin otherwise reuses its copy for up to an hour, so new events can appear late |
+| Time zone (General settings) | Applies to the hours of every section, for every user |
+| Download the guide on every guide refresh (General settings) | Jellyfin otherwise reuses its copy for up to an hour, so new events can appear late |
 
 A program with artwork is shown as itself. Without artwork, its channel's image is shown under the program's title.
 

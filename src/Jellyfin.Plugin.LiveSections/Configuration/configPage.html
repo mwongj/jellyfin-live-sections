@@ -2,7 +2,22 @@
     <style>
         #LiveSectionsPage .ls-card { border: 1px solid rgba(128, 128, 128, .35); border-radius: 6px; padding: 1.2em; margin: 0 0 1.4em; }
         #LiveSectionsPage .ls-head { display: flex; justify-content: space-between; align-items: center; gap: 1em; flex-wrap: wrap; }
-        #LiveSectionsPage .ls-head h3 { margin: 0; }
+        #LiveSectionsPage .ls-toggle { display: flex; align-items: center; gap: .6em; flex: 1; min-width: 12em; padding: .3em 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+        #LiveSectionsPage .ls-toggle::before { content: ''; flex: none; width: .45em; height: .45em; border: solid currentColor; border-width: 0 .15em .15em 0; transform: rotate(-45deg); transition: transform .15s; }
+        #LiveSectionsPage .ls-toggle[aria-expanded=true]::before { transform: rotate(45deg); }
+        #LiveSectionsPage .ls-title { font-size: 1.2em; font-weight: 600; }
+        #LiveSectionsPage .ls-summary { opacity: .7; }
+        #LiveSectionsPage .ls-body { margin-top: 1em; }
+        #LiveSectionsPage .ls-part { border-top: 1px solid rgba(128, 128, 128, .25); padding: .7em 0; }
+        #LiveSectionsPage .ls-part > .ls-head { justify-content: flex-start; flex-wrap: nowrap; gap: .4em; }
+        #LiveSectionsPage .ls-part > .ls-head .ls-toggle { flex: 0 1 auto; min-width: 0; }
+        #LiveSectionsPage .ls-part .ls-title { font-size: 1.05em; }
+        #LiveSectionsPage .ls-label { display: flex; align-items: center; gap: .4em; }
+        #LiveSectionsPage .ls-help { position: relative; display: inline-flex; flex: none; }
+        #LiveSectionsPage .ls-help button { width: 1.5em; height: 1.5em; padding: 0; border: 1px solid currentColor; border-radius: 50%; background: none; color: inherit; font: 600 .8em/1 inherit; font-family: inherit; opacity: .7; cursor: help; }
+        #LiveSectionsPage .ls-help button:hover, #LiveSectionsPage .ls-help button:focus { opacity: 1; }
+        #LiveSectionsPage .ls-tip { visibility: hidden; position: fixed; z-index: 1000; box-sizing: border-box; width: max-content; max-width: min(24em, calc(100vw - 16px)); padding: .7em .9em; border-radius: 6px; background: #f2f2f2; color: #1a1a1a; box-shadow: 0 2px 12px rgba(0, 0, 0, .5); font-size: .95rem; font-weight: 400; line-height: 1.45; white-space: pre-line; text-align: left; }
+        #LiveSectionsPage .ls-help.ls-open .ls-tip { visibility: visible; }
         #LiveSectionsPage .ls-groups { max-height: 16em; overflow-y: auto; border: 1px solid rgba(128, 128, 128, .25); border-radius: 4px; padding: .4em .8em; margin: .4em 0; }
         #LiveSectionsPage .ls-check { display: flex; align-items: center; gap: .6em; padding: .25em 0; }
         #LiveSectionsPage .ls-range { display: flex; align-items: center; gap: .8em; flex-wrap: wrap; margin: .5em 0; }
@@ -16,16 +31,10 @@
         <div class="content-primary">
             <form class="ls-form">
                 <h2 class="sectionTitle">Live Sections</h2>
-                <p>Each section is a home row built from one or more channel groups. After saving, pin a section in Moonfin as a collection row. In Moonfin, Collections Rows must be turned on.</p>
+                <p>Each section is a home row built from one or more channel groups. After saving, turn on Collections Rows in Moonfin and enable the section there. Point at a ? to see what a setting does.</p>
 
-                <div class="selectContainer">
-                    <label class="selectLabel" for="lsZone">Time zone for section hours</label>
-                    <select is="emby-select" id="lsZone" class="emby-select-withcolor emby-select"></select>
-                    <div class="fieldDescription">Everyone gets the same hours, whatever time zone they are in.</div>
-                </div>
-                <label class="ls-check"><input type="checkbox" id="lsFresh"><span>Download the guide on every guide refresh</span></label>
-                <div class="fieldDescription">Jellyfin otherwise reuses its copy for up to an hour, so new events can appear late.</div>
-
+                <div class="ls-card ls-general"></div>
+                <div class="ls-range ls-all"></div>
                 <div class="ls-block ls-sections"></div>
                 <p class="ls-error" role="alert"></p>
                 <button is="emby-button" type="button" class="raised ls-add"><span>Add section</span></button>
@@ -39,7 +48,7 @@
             var emptyId = '00000000-0000-0000-0000-000000000000';
             var days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
             var page = document.querySelector('#LiveSectionsPage');
-            var config, groups = [];
+            var config, groups = [], zones = [];
 
             // Group and program names come from the provider, so everything is added as text, never as HTML.
             function el(tag, props, children) {
@@ -49,18 +58,68 @@
                 return node;
             }
 
-            function field(label, input, help) {
-                input.id = 'ls' + Math.random().toString(36).slice(2);
-                input.classList.add('emby-input');
-                return el('div', { className: 'inputContainer' }, [
-                    el('label', { className: 'inputLabel', htmlFor: input.id, textContent: label }), input
-                ].concat(help ? [el('div', { className: 'fieldDescription', textContent: help })] : []));
+            // A "?" that explains a setting on hover, on keyboard focus, and on tap.
+            function help(about, text) {
+                var tip = el('span', { className: 'ls-tip', id: newDomId(), role: 'tooltip', textContent: text });
+                var icon = el('button', { type: 'button', textContent: '?', ariaLabel: 'Help: ' + about });
+                var wrap = el('span', { className: 'ls-help' }, [icon, tip]);
+                icon.setAttribute('aria-describedby', tip.id);
+                function show() {
+                    // Placed in the window, so neither the group list nor the page edge can cut it off.
+                    var at = icon.getBoundingClientRect(), size = tip.getBoundingClientRect();
+                    var below = at.bottom + 8 + size.height <= window.innerHeight;
+                    tip.style.left = Math.max(8, Math.min(at.left - 12, document.documentElement.clientWidth - size.width - 8)) + 'px';
+                    tip.style.top = (below ? at.bottom + 8 : Math.max(8, at.top - size.height - 8)) + 'px';
+                    wrap.classList.add('ls-open');
+                }
+                function hide() { wrap.classList.remove('ls-open'); }
+                wrap.onmouseenter = show;
+                wrap.onmouseleave = hide;
+                icon.onfocus = show;
+                icon.onblur = hide;
+                icon.onclick = show;
+                icon.onkeydown = function (e) { if (e.key === 'Escape') { hide(); } };
+                return wrap;
             }
 
-            function checkbox(label, checked, change) {
-                return el('label', { className: 'ls-check' }, [
+            function newDomId() { return 'ls' + Math.random().toString(36).slice(2); }
+
+            // Which panels are open is kept by key, so redrawing the page doesn't change it.
+            var openPanels = {};
+            function isOpen(key, byDefault) { return key in openPanels ? openPanels[key] : byDefault; }
+
+            function toggle(key, byDefault, title, summary, body) {
+                var node = el('button', { type: 'button', className: 'ls-toggle' }, [title].concat(summary ? [summary] : []));
+                body.id = newDomId();
+                node.setAttribute('aria-controls', body.id);
+                function draw() {
+                    node.setAttribute('aria-expanded', String(isOpen(key, byDefault)));
+                    body.style.display = isOpen(key, byDefault) ? '' : 'none';
+                }
+                node.onclick = function () { openPanels[key] = !isOpen(key, byDefault); draw(); };
+                draw();
+                return node;
+            }
+
+            // A collapsible part of a section.
+            function part(key, byDefault, title, helpText, children) {
+                var body = el('div', { className: 'ls-body' }, children);
+                return el('div', { className: 'ls-part' }, [el('div', { className: 'ls-head' }, [
+                    toggle(key, byDefault, el('span', { className: 'ls-title', textContent: title }), null, body), help(title, helpText)]), body]);
+            }
+
+            function field(label, input, helpText) {
+                input.id = newDomId();
+                input.classList.add('emby-input');
+                return el('div', { className: 'inputContainer' }, [
+                    el('div', { className: 'ls-label' }, [el('label', { className: 'inputLabel', htmlFor: input.id, textContent: label }), help(label, helpText)]), input]);
+            }
+
+            function checkbox(label, checked, change, helpText) {
+                var box = el('label', { className: 'ls-check' }, [
                     el('input', { type: 'checkbox', checked: checked, onchange: function () { change(this.checked); } }),
                     el('span', { textContent: label })]);
+                return helpText ? el('div', { className: 'ls-label' }, [box, help(label, helpText)]) : box;
             }
 
             function select(options, value, change) {
@@ -112,17 +171,22 @@
                     var text = this.value.toLowerCase();
                     Array.prototype.forEach.call(list.children, function (row) { row.style.display = row.textContent.toLowerCase().includes(text) ? '' : 'none'; });
                 } });
-                // A group that empties out between events would otherwise be impossible to add ahead of time.
-                var extra = el('input', { type: 'text', placeholder: 'Group name exactly as in the playlist', className: 'emby-input', ariaLabel: 'Add a group by name' });
-                return el('div', { className: 'ls-block' }, [el('div', { className: 'inputLabel', textContent: 'Channel groups' }), search, list,
-                    el('div', { className: 'ls-range' }, [extra, button('Add group by name', function () {
-                        var name = extra.value.trim();
-                        if (name && !section.Groups.some(function (x) { return x.toLowerCase() === name.toLowerCase(); })) { section.Groups.push(name); render(); }
-                    })])]);
+                var name = el('input', { type: 'text' });
+                var add = button('Add this group', function () {
+                    var text = name.value.trim();
+                    if (text && !section.Groups.some(function (x) { return x.toLowerCase() === text.toLowerCase(); })) { section.Groups.push(text); }
+                    if (text) { render(); }
+                });
+                return part(section.Id + '/groups', true, 'Channel groups',
+                    'Which channels this row draws from.\n\nThese are the groups in your IPTV playlist. Tick one or more, and the row uses every channel in them.', [
+                        search, list,
+                        part(section.Id + '/unlisted', false, 'Group not in the list?',
+                            "You only need this for a group that isn't listed above.\n\nSome playlists drop a group while it has no channels. A football group might exist only on game days, for example. Add it here by name now, and the row starts working as soon as the group is back.", [
+                                field('Name of the missing group', name, 'Type the name as it appears in your playlist, including any symbols or emoji. Capital letters don\'t matter.'), add])]);
             }
 
             function hoursEditor(section) {
-                return el('div', { className: 'ls-block' }, [el('div', { className: 'inputLabel', textContent: 'Hours' })].concat(section.Hours.map(function (range, index) {
+                return el('div', { className: 'ls-block' }, [el('div', { className: 'ls-label' }, [el('div', { className: 'inputLabel', textContent: 'Hours' }), help('Hours', 'When the row may show, in the time zone under General settings.\n\nThe ticked days are the days a range starts on. If the end is earlier than the start, it runs past midnight into the next day.')])].concat(section.Hours.map(function (range, index) {
                     return el('div', { className: 'ls-range' }, [
                         el('input', { type: 'time', value: range.Start, ariaLabel: 'Start', onchange: function () { range.Start = this.value; } }), 'to',
                         el('input', { type: 'time', value: range.End, ariaLabel: 'End', onchange: function () { range.End = this.value; } })
@@ -131,15 +195,14 @@
                             range.Days = range.Days.filter(function (d) { return d !== day; }).concat(this.checked ? [day] : []);
                         } }), day.slice(0, 3)]);
                     }), [button('Remove', function () { section.Hours.splice(index, 1); render(); })]));
-                }), [button('Add time range', function () { section.Hours.push({ Start: '18:00', End: '22:00', Days: days.slice() }); render(); }),
-                    el('div', { className: 'fieldDescription', textContent: 'An end earlier than the start runs past midnight into the next day.' })]));
+                }), [button('Add time range', function () { section.Hours.push({ Start: '18:00', End: '22:00', Days: days.slice() }); render(); })]));
             }
 
             function preview(section) {
                 var when = el('input', { type: 'datetime-local', ariaLabel: 'Preview time' });
                 var out = el('div', { className: 'ls-preview' });
-                return el('div', { className: 'ls-block' }, [
-                    el('div', { className: 'ls-range' }, [button('Preview', function () {
+                return part(section.Id + '/preview', true, 'Preview', 'Shows what this row would contain with the settings on this page, without saving them.\n\nPick a time to see another moment, such as Sunday afternoon, or leave it empty for right now.', [
+                    el('div', { className: 'ls-range' }, [button('Show preview', function () {
                         var wrong = problem(section);
                         if (wrong) { out.textContent = wrong; return; }
                         out.textContent = 'Loading…';
@@ -157,56 +220,87 @@
                                 return el('li', { textContent: c.Title + ' (' + c.Channel + ') – ' + state });
                             })));
                         }, function () { out.textContent = "The preview didn't load. Check the title pattern, then the server log."; });
-                    }), 'at', when]),
-                    el('div', { className: 'fieldDescription', textContent: 'Leave the time empty for now. It is read in the time zone above.' }), out]);
+                    }), 'at', when]), out]);
+            }
+
+            function summarize(section) {
+                var shows = { WhenEventsAir: 'When events air', Always: 'Always', DuringHours: 'During set hours' }[section.Visibility];
+                var count = section.Groups.length;
+                return (section.Enabled ? '' : 'Off · ') + shows + ' · ' + (count === 0 ? 'no groups yet' : count === 1 ? section.Groups[0] : count + ' groups');
             }
 
             function card(section, index) {
                 var event = section.Visibility === 'WhenEventsAir';
-                var title = el('h3', { textContent: section.Name || 'New section' });
-                return el('div', { className: 'ls-card' }, [
-                    el('div', { className: 'ls-head' }, [title, button('Remove section', function () {
-                        if (section.CollectionId === emptyId || confirm('Remove "' + section.Name + '"? Its row disappears for everyone.')) { config.Sections.splice(index, 1); render(); }
-                    })]),
-                    checkbox('Enabled', section.Enabled, function (on) { section.Enabled = on; }),
-                    field('Name', el('input', { type: 'text', value: section.Name, oninput: function () { section.Name = this.value; title.textContent = this.value || 'New section'; } })),
+                var title = el('span', { className: 'ls-title', textContent: section.Name || 'New section' });
+                var summary = el('span', { className: 'ls-summary', textContent: summarize(section) });
+                var body = el('div', { className: 'ls-body' }, [
+                    checkbox('Enabled', section.Enabled, function (on) { section.Enabled = on; }, 'Turn this off to hide the row for everyone without losing its settings.'),
+                    field('Name', el('input', { type: 'text', value: section.Name, oninput: function () { section.Name = this.value; title.textContent = this.value || 'New section'; } }), "The row's title, and the name of the collection you pick in Moonfin."),
                     groupPicker(section),
-                    field('Show this row', select([['WhenEventsAir', 'When events air'], ['Always', 'Always'], ['DuringHours', 'During set hours']], section.Visibility, function (value) {
-                        section.IncludeChannelsWithoutGuide = value !== 'WhenEventsAir';
-                        section.Visibility = value;
-                        if (value === 'DuringHours' && !section.Hours.length) { section.Hours.push({ Start: '06:00', End: '09:00', Days: days.slice() }); }
-                        render();
-                    }), event ? 'For games and other events. The row is hidden when nothing is on or starting soon.' : "For news, weather and other channels that are always on. Shows what's on now on each channel."),
-                    event ? field('Show events starting within (minutes)', el('input', { type: 'number', min: 0, max: 1440, value: section.StartingSoonMinutes, oninput: function () { section.StartingSoonMinutes = this.value === '' ? NaN : Number(this.value); } })) : '',
-                    event ? field('When an event runs past its guide end time', select([['KeepUntilChannelRemoved', 'Keep it until its channel is removed'], ['FollowGuide', 'Remove it at the guide end time']], section.Overrun, function (value) { section.Overrun = value; })) : '',
-                    section.Visibility === 'DuringHours' ? hoursEditor(section) : '',
-                    checkbox('Include channels that have no guide data', section.IncludeChannelsWithoutGuide, function (on) { section.IncludeChannelsWithoutGuide = on; }),
-                    field('Ignore programs whose title matches (optional)', el('input', { type: 'text', value: section.ExcludeTitlePattern, placeholder: '^(No event|Game complete)', oninput: function () { section.ExcludeTitlePattern = this.value; } }), 'A regular expression, for placeholder programs in the guide.'),
-                    preview(section)]);
+                    part(section.Id + '/visibility', true, 'When to show', 'Decides when the row is on the home screen.\n\nWhen nothing qualifies, the row is hidden.', [
+                        field('Show this row', select([['WhenEventsAir', 'When events air'], ['Always', 'Always'], ['DuringHours', 'During set hours']], section.Visibility, function (value) {
+                            section.IncludeChannelsWithoutGuide = value !== 'WhenEventsAir';
+                            section.Visibility = value;
+                            if (value === 'DuringHours' && !section.Hours.length) { section.Hours.push({ Start: '06:00', End: '09:00', Days: days.slice() }); }
+                            render();
+                        }), "When events air: for games and other events. The row appears only while something is on or about to start.\n\nAlways: for channels that never go off air, such as news. The row shows what's on now, all day.\n\nDuring set hours: like Always, but only at the times you choose."),
+                        event ? field('Show events starting within (minutes)', el('input', { type: 'number', min: 0, max: 1440, value: section.StartingSoonMinutes, oninput: function () { section.StartingSoonMinutes = this.value === '' ? NaN : Number(this.value); } }), 'How early an upcoming event appears. It is marked "Upcoming:" and listed after the live ones.\n\nUse 0 to show events only once they start.') : '',
+                        event ? field('When an event runs past its guide end time', select([['KeepUntilChannelRemoved', 'Keep it until its channel is removed'], ['FollowGuide', 'Remove it at the guide end time']], section.Overrun, function (value) { section.Overrun = value; }), 'What to do when a game goes into overtime.\n\nKeep it: best if your provider removes the channel after the event.\n\nRemove it: best if event channels stay in the playlist all the time, because the old event would otherwise linger.') : '',
+                        section.Visibility === 'DuringHours' ? hoursEditor(section) : '']),
+                    part(section.Id + '/advanced', false, 'Advanced options', 'Handles gaps and placeholders in the guide. Most sections can leave these as they are.', [
+                        checkbox('Include channels that have no guide data', section.IncludeChannelsWithoutGuide, function (on) { section.IncludeChannelsWithoutGuide = on; }, "Shows a channel by its own name when the guide has nothing for it.\n\nFor events, leave this off, or channels with no known event would keep the row visible."),
+                        field('Ignore programs whose title matches', el('input', { type: 'text', value: section.ExcludeTitlePattern, placeholder: '^(No event|Game complete)', oninput: function () { section.ExcludeTitlePattern = this.value; } }), 'Hides placeholder programs that would otherwise look like real ones, such as "No event today".\n\nThis is a regular expression. ^(No event|Game complete) ignores titles that start with either phrase. Leave it empty to ignore nothing.')]),
+                    preview(section),
+                    button('Remove section', function () {
+                        if (section.CollectionId === emptyId || confirm('Remove "' + section.Name + '"? Its row disappears for everyone.')) { config.Sections.splice(index, 1); render(); }
+                    })]);
+                // Any edit inside the card can change the one-line summary.
+                body.addEventListener('change', function () { summary.textContent = summarize(section); });
+                return el('div', { className: 'ls-card' }, [
+                    el('div', { className: 'ls-head' }, [toggle(section.Id, false, title, summary, body)]), body]);
+            }
+
+            function general() {
+                var zone = select(zones.map(function (z, i) { return [i ? z.Id : '', (i ? z.Id : 'Server time zone: ' + z.Id) + ' (now ' + z.CurrentTime + ')']; }), config.TimeZoneId, function (value) { config.TimeZoneId = value; });
+                var body = el('div', { className: 'ls-body' }, [
+                    field('Time zone for section hours', zone, 'Used by sections that show during set hours, and by the preview.\n\nEveryone gets the same hours, whatever time zone they are in. Check that the time shown matches your clock.'),
+                    checkbox('Download the guide on every guide refresh', config.AlwaysDownloadGuide, function (on) { config.AlwaysDownloadGuide = on; }, 'Keep this on so new events appear promptly.\n\nJellyfin otherwise reuses its copy of the guide for up to an hour.')]);
+                return [el('div', { className: 'ls-head' }, [toggle('general', false, el('span', { className: 'ls-title', textContent: 'General settings' }), el('span', { className: 'ls-summary', textContent: 'Time zone and guide' }), body), help('General settings', 'Settings shared by every section.')]), body];
             }
 
             function render() {
+                var top = window.scrollY;
                 var host = page.querySelector('.ls-sections');
                 host.textContent = '';
                 config.Sections.forEach(function (section, index) { host.append(card(section, index)); });
+                var all = page.querySelector('.ls-all');
+                all.textContent = '';
+                if (config.Sections.length > 1) {
+                    [['Expand all', true], ['Collapse all', false]].forEach(function (o) {
+                        all.append(button(o[0], function () { config.Sections.forEach(function (s) { openPanels[s.Id] = o[1]; }); render(); }));
+                    });
+                }
+                window.scrollTo(0, top);
             }
 
             function getJson(route) { return ApiClient.getJSON(ApiClient.getUrl(route)); }
 
             page.querySelector('.ls-add').addEventListener('click', function () {
                 config.Sections.push({ Id: newId(), Name: '', Enabled: true, Groups: [], Visibility: 'WhenEventsAir', StartingSoonMinutes: 30, Overrun: 'KeepUntilChannelRemoved', IncludeChannelsWithoutGuide: false, ExcludeTitlePattern: '', Hours: [], CollectionId: emptyId });
+                openPanels[config.Sections[config.Sections.length - 1].Id] = true;
                 render();
                 page.querySelector('.ls-sections').lastChild.scrollIntoView({ behavior: 'smooth' });
             });
 
-            page.querySelector('#lsZone').addEventListener('change', function () { config.TimeZoneId = this.value; });
-            page.querySelector('#lsFresh').addEventListener('change', function () { config.AlwaysDownloadGuide = this.checked; });
-
             page.querySelector('.ls-form').addEventListener('submit', function (e) {
                 e.preventDefault();
-                var wrong = config.Sections.map(problem).filter(Boolean)[0];
-                showError(wrong);
-                if (wrong) return;
+                var bad = config.Sections.filter(problem);
+                showError(bad.length ? problem(bad[0]) : '');
+                if (bad.length) {
+                    bad.forEach(function (section) { openPanels[section.Id] = true; });
+                    render();
+                    return;
+                }
                 Dashboard.showLoadingMsg();
                 ApiClient.updatePluginConfiguration(pluginId, config).then(function (result) {
                     Dashboard.processPluginConfigurationUpdateResult(result);
@@ -225,13 +319,10 @@
                 ]).then(function (r) {
                     config = r[0];
                     groups = r[2];
-                    var zone = page.querySelector('#lsZone');
-                    zone.textContent = '';
-                    r[1].forEach(function (z, i) {
-                        zone.append(el('option', { value: i ? z.Id : '', textContent: (i ? z.Id : 'Server time zone: ' + z.Id) + ' (now ' + z.CurrentTime + ')' }));
-                    });
-                    zone.value = config.TimeZoneId;
-                    page.querySelector('#lsFresh').checked = config.AlwaysDownloadGuide;
+                    zones = r[1];
+                    var host = page.querySelector('.ls-general');
+                    host.textContent = '';
+                    general().forEach(function (node) { host.append(node); });
                     render();
                 }).catch(function () { showError("The settings didn't load. Reload the page or check the server log."); })
                     .then(function () { Dashboard.hideLoadingMsg(); });
