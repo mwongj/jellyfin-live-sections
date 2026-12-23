@@ -43,6 +43,7 @@ Sections and their parts are collapsible. Point at a **?** in the settings page 
 | Show events starting within | How early an upcoming event appears. It is marked "Upcoming:" and sorted after live ones |
 | When an event runs past its guide end time | Keep it until its channel leaves the playlist, or remove it on time |
 | Hours | Time ranges with days of the week. A range can run past midnight |
+| Mark programs that are on now as LIVE | Shows a red LIVE label on the card in Moonfin. Needs Moonbase. People can turn it off with Moonfin's **Poster Labels** setting |
 | Include channels that have no guide data | Shows such channels by name |
 | Ignore programs whose title matches | A regular expression for placeholder programs, such as `^(No event\|Game complete)` |
 | Time zone (General settings) | Applies to the hours of every section, for every user |
@@ -54,6 +55,7 @@ A program with artwork is shown as itself. Without artwork, its channel's image 
 
 - **Rows change only when Moonfin reloads them:** at launch, on the Home button, on pull-to-refresh, or after 10 minutes in the background. An ended game can stay visible until then.
 - **Channels come and go only when Jellyfin refreshes the guide,** which is once a day by default. For events, run **Refresh Guide** more often under **Dashboard → Scheduled Tasks**, or trigger it when your playlist changes.
+- Moonfin keeps labels while it is open. An event that goes from upcoming to live gets its LIVE label the next time the app looks up labels, or when it is reopened.
 - Users need Live TV access, and parental and tag restrictions on channels apply.
 - If Jellyfin restarts during an event that has run more than an hour over, the event can drop out of its row.
 

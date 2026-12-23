@@ -56,6 +56,9 @@ public class SectionDefinition
 
     public bool IncludeChannelsWithoutGuide { get; set; }
 
+    /// <summary>Gets or sets a value indicating whether Moonfin marks programs that are on now. Needs Moonbase.</summary>
+    public bool ShowLiveBadge { get; set; } = true;
+
     /// <summary>Gets or sets a regular expression for program titles to ignore.</summary>
     public string ExcludeTitlePattern { get; set; } = string.Empty;
 

@@ -16,9 +16,14 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<EventMemory>();
         serviceCollection.AddSingleton<SectionQueryService>();
         serviceCollection.AddSingleton<SectionItemsFilter>();
+        serviceCollection.AddSingleton<LiveBadgeFilter>();
         serviceCollection.AddHostedService<SectionCollectionManager>();
         serviceCollection.AddHostedService<EventWatcher>();
         serviceCollection.AddHostedService<GuideFreshener>();
-        serviceCollection.Configure<MvcOptions>(options => options.Filters.AddService<SectionItemsFilter>());
+        serviceCollection.Configure<MvcOptions>(options => 
+        {
+            options.Filters.AddService<SectionItemsFilter>();
+            options.Filters.AddService<LiveBadgeFilter>();
+        });
     }
 }

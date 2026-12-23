@@ -29,14 +29,43 @@ public sealed class SectionQueryService(
     public async Task<QueryResult<BaseItemDto>> GetItemsAsync(
         SectionDefinition section, TimeZoneInfo zone, User? user, DtoOptions options, int? startIndex, int? limit, CancellationToken cancellationToken)
     {
+        var visible = await GetVisibleAsync(section, zone, user, cancellationToken).ConfigureAwait(false);
+        var page = visible.Skip(startIndex ?? 0);
+        if (limit is > 0)
+        {
+            page = page.Take(limit.Value);
+        }
+
+        var items = page.Select(v => ToDto(v.Card, v.Item, options, user)).ToArray();
+        return new QueryResult<BaseItemDto>(startIndex, visible.Count, items);
+    }
+
+    /// <summary>Gets the items that sections show a user as on now, by the IDs their cards carry.</summary>
+    public async Task<IReadOnlySet<Guid>> GetLiveItemIdsAsync(
+        IEnumerable<SectionDefinition> all, TimeZoneInfo zone, User user, CancellationToken cancellationToken)
+    {
+        var ids = new HashSet<Guid>();
+        foreach (var section in all.Where(s => s.ShowLiveBadge))
+        {
+            var visible = await GetVisibleAsync(section, zone, user, cancellationToken).ConfigureAwait(false);
+            ids.UnionWith(visible.Where(v => v.Card.State == CardState.Live).Select(v => v.Item.Id));
+        }
+
+        return ids;
+    }
+
+    /// <summary>Gets a section's cards as one user may see them, each with the item that represents it.</summary>
+    private async Task<List<(SectionCard Card, BaseItem Item)>> GetVisibleAsync(
+        SectionDefinition section, TimeZoneInfo zone, User? user, CancellationToken cancellationToken)
+    {
         if (!section.Enabled
             || (user is not null && !user.HasPermission(PermissionKind.EnableLiveTvAccess))
             || !VisibilitySchedule.IsVisible(section, clock.GetUtcNow(), zone))
         {
-            return new QueryResult<BaseItemDto>(startIndex, 0, []);
+            return [];
         }
 
-        var visible = new List<(SectionCard Card, LiveTvChannel Channel, LiveTvProgram? Program)>();
+        var visible = new List<(SectionCard Card, BaseItem Item)>();
         foreach (var card in await GetCardsAsync(section, cancellationToken).ConfigureAwait(false))
         {
             if (library.GetItemById(card.Channel.Id) is not LiveTvChannel channel || (user is not null && !channel.IsVisible(user)))
@@ -50,17 +79,11 @@ public sealed class SectionQueryService(
                 continue;
             }
 
-            visible.Add((card, channel, program));
+            // A program without artwork shows as its channel, which usually has some, under the program's title.
+            visible.Add((card, program is not null && HasArtwork(program) ? program : channel));
         }
 
-        var page = visible.Skip(startIndex ?? 0);
-        if (limit is > 0)
-        {
-            page = page.Take(limit.Value);
-        }
-
-        var items = page.Select(v => ToDto(v.Card, v.Channel, v.Program, options, user)).ToArray();
-        return new QueryResult<BaseItemDto>(startIndex, visible.Count, items);
+        return visible;
     }
 
     /// <summary>Gets a section's cards right now, before hours and user permissions, shared between callers for a few seconds.</summary>
@@ -139,13 +162,12 @@ public sealed class SectionQueryService(
         return SectionSelector.Select(section, channels, programs, nowUtc, remembered);
     }
 
-    private BaseItemDto ToDto(SectionCard card, LiveTvChannel channel, LiveTvProgram? program, DtoOptions options, User? user)
-    {
-        var useProgram = program is not null
-            && (program.HasImage(ImageType.Primary, 0) || program.HasImage(ImageType.Thumb, 0) || program.HasImage(ImageType.Backdrop, 0));
-        var dto = dtoService.GetBaseItemDto(useProgram ? program! : channel, options, user);
+    private static bool HasArtwork(BaseItem item) =>
+        item.HasImage(ImageType.Primary, 0) || item.HasImage(ImageType.Thumb, 0) || item.HasImage(ImageType.Backdrop, 0);
 
-        // A program without artwork shows as its channel, which usually has some, under the program's title.
+    private BaseItemDto ToDto(SectionCard card, BaseItem item, DtoOptions options, User? user)
+    {
+        var dto = dtoService.GetBaseItemDto(item, options, user);
         if (card.Program is not null)
         {
             dto.Name = card.State == CardState.Upcoming ? $"Upcoming: {card.Program.Title}" : card.Program.Title;
