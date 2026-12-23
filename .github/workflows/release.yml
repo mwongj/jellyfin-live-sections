@@ -1,0 +1,44 @@
+name: Release
+on:
+  push:
+    tags: ['v*.*.*.*']
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    uses: ./.github/workflows/build.yml
+  publish:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+      - run: git merge-base --is-ancestor "$TAG" HEAD
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - name: Build the ZIP from the tag
+        run: |
+          git worktree add ../tagged "$TAG"
+          dotnet build ../tagged/src/Jellyfin.Plugin.LiveSections -c Release -p:Version="${TAG#v}"
+          zip -j "live-sections_${TAG#v}.zip" ../tagged/src/Jellyfin.Plugin.LiveSections/bin/Release/net10.0/Jellyfin.Plugin.LiveSections.dll
+      - name: Publish the release, then list it in the manifest
+        run: |
+          zip="live-sections_${TAG#v}.zip"
+          gh release create "$TAG" "$zip" --title "$TAG" --generate-notes
+          node scripts/manifest.mjs "${TAG#v}" "$zip" "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$zip" "$(gh release view "$TAG" --json body --jq .body)"
+          git config user.name github-actions
+          git config user.email github-actions@users.noreply.github.com
+          git add manifest.json
+          git commit -m "Publish $TAG"
+          git push origin main

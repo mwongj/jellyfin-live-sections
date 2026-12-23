@@ -1,0 +1,241 @@
+<div id="LiveSectionsPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-select,emby-checkbox">
+    <style>
+        #LiveSectionsPage .ls-card { border: 1px solid rgba(128, 128, 128, .35); border-radius: 6px; padding: 1.2em; margin: 0 0 1.4em; }
+        #LiveSectionsPage .ls-head { display: flex; justify-content: space-between; align-items: center; gap: 1em; flex-wrap: wrap; }
+        #LiveSectionsPage .ls-head h3 { margin: 0; }
+        #LiveSectionsPage .ls-groups { max-height: 16em; overflow-y: auto; border: 1px solid rgba(128, 128, 128, .25); border-radius: 4px; padding: .4em .8em; margin: .4em 0; }
+        #LiveSectionsPage .ls-check { display: flex; align-items: center; gap: .6em; padding: .25em 0; }
+        #LiveSectionsPage .ls-range { display: flex; align-items: center; gap: .8em; flex-wrap: wrap; margin: .5em 0; }
+        #LiveSectionsPage .ls-range label { display: inline-flex; align-items: center; gap: .3em; }
+        #LiveSectionsPage input[type=time], #LiveSectionsPage input[type=datetime-local] { font: inherit; padding: .4em; }
+        #LiveSectionsPage .ls-preview { margin-top: 1em; }
+        #LiveSectionsPage .ls-block { margin: 1.2em 0; }
+        #LiveSectionsPage .ls-error { color: #e5484d; }
+    </style>
+    <div data-role="content">
+        <div class="content-primary">
+            <form class="ls-form">
+                <h2 class="sectionTitle">Live Sections</h2>
+                <p>Each section is a home row built from one or more channel groups. After saving, pin a section in Moonfin as a collection row. In Moonfin, Collections Rows must be turned on.</p>
+
+                <div class="selectContainer">
+                    <label class="selectLabel" for="lsZone">Time zone for section hours</label>
+                    <select is="emby-select" id="lsZone" class="emby-select-withcolor emby-select"></select>
+                    <div class="fieldDescription">Everyone gets the same hours, whatever time zone they are in.</div>
+                </div>
+                <label class="ls-check"><input type="checkbox" id="lsFresh"><span>Download the guide on every guide refresh</span></label>
+                <div class="fieldDescription">Jellyfin otherwise reuses its copy for up to an hour, so new events can appear late.</div>
+
+                <div class="ls-block ls-sections"></div>
+                <p class="ls-error" role="alert"></p>
+                <button is="emby-button" type="button" class="raised ls-add"><span>Add section</span></button>
+                <button is="emby-button" type="submit" class="raised button-submit"><span>Save</span></button>
+            </form>
+        </div>
+    </div>
+    <script type="text/javascript">
+        (function () {
+            var pluginId = '4b0d5b57-0b7c-4c56-9d0e-6f7f2f0c9a31';
+            var emptyId = '00000000-0000-0000-0000-000000000000';
+            var days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+            var page = document.querySelector('#LiveSectionsPage');
+            var config, groups = [];
+
+            // Group and program names come from the provider, so everything is added as text, never as HTML.
+            function el(tag, props, children) {
+                var node = document.createElement(tag);
+                Object.keys(props || {}).forEach(function (key) { node[key] = props[key]; });
+                (children || []).forEach(function (child) { node.append(child); });
+                return node;
+            }
+
+            function field(label, input, help) {
+                input.id = 'ls' + Math.random().toString(36).slice(2);
+                input.classList.add('emby-input');
+                return el('div', { className: 'inputContainer' }, [
+                    el('label', { className: 'inputLabel', htmlFor: input.id, textContent: label }), input
+                ].concat(help ? [el('div', { className: 'fieldDescription', textContent: help })] : []));
+            }
+
+            function checkbox(label, checked, change) {
+                return el('label', { className: 'ls-check' }, [
+                    el('input', { type: 'checkbox', checked: checked, onchange: function () { change(this.checked); } }),
+                    el('span', { textContent: label })]);
+            }
+
+            function select(options, value, change) {
+                var node = el('select', { className: 'emby-select-withcolor emby-select', onchange: function () { change(this.value); } },
+                    options.map(function (o) { return el('option', { value: o[0], textContent: o[1] }); }));
+                node.value = value;
+                return node;
+            }
+
+            function button(label, click) {
+                return el('button', { type: 'button', className: 'raised emby-button', textContent: label, onclick: click });
+            }
+
+            function newId() {
+                var b = crypto.getRandomValues(new Uint8Array(16));
+                b[6] = (b[6] & 15) | 64; b[8] = (b[8] & 63) | 128;
+                var h = Array.from(b, function (x) { return x.toString(16).padStart(2, '0'); }).join('');
+                return [h.slice(0, 8), h.slice(8, 12), h.slice(12, 16), h.slice(16, 20), h.slice(20)].join('-');
+            }
+
+            function showError(message) { page.querySelector('.ls-error').textContent = message || ''; }
+
+            // Jellyfin hides the reason of a rejected save, so the common mistakes are explained here.
+            function problem(s) {
+                var name = s.Name.trim() ? '"' + s.Name.trim() + '"' : 'A section';
+                if (!s.Name.trim()) return 'Every section needs a name.';
+                if (!s.Groups.length) return name + ' needs at least one channel group.';
+                if (!(s.StartingSoonMinutes >= 0 && s.StartingSoonMinutes <= 1440)) return name + ': starting-soon minutes must be from 0 to 1440.';
+                if (s.Visibility !== 'DuringHours') return null;
+                if (!s.Hours.length) return name + ' needs at least one time range.';
+                if (s.Hours.some(function (r) { return !r.Start || !r.End; })) return name + ': fill in the start and end of every time range.';
+                if (s.Hours.some(function (r) { return r.Start === r.End; })) return name + ": a range can't start and end at the same time. Use Always for all day.";
+                if (s.Hours.some(function (r) { return !r.Days.length; })) return name + ': every time range needs at least one day.';
+                return null;
+            }
+
+            function groupPicker(section) {
+                var known = groups.map(function (g) { return g.Name; });
+                var missing = section.Groups.filter(function (g) { return !known.some(function (k) { return k.toLowerCase() === g.toLowerCase(); }); });
+                var rows = missing.map(function (name) { return { Name: name, label: name + ' (not in the playlist right now)' }; })
+                    .concat(groups.map(function (g) { return { Name: g.Name, label: g.Name + ' (' + g.ChannelCount + (g.ChannelCount === 1 ? ' channel)' : ' channels)') }; }));
+                var list = el('div', { className: 'ls-groups' }, rows.length ? rows.map(function (g) {
+                    var same = function (x) { return x.toLowerCase() === g.Name.toLowerCase(); };
+                    return checkbox(g.label, section.Groups.some(same), function (on) {
+                        section.Groups = section.Groups.filter(function (x) { return !same(x); }).concat(on ? [g.Name] : []);
+                    });
+                }) : [el('p', { textContent: 'No channel groups found. Add an M3U tuner and refresh the guide first.' })]);
+                var search = el('input', { type: 'search', placeholder: 'Filter groups', className: 'emby-input', ariaLabel: 'Filter groups', oninput: function () {
+                    var text = this.value.toLowerCase();
+                    Array.prototype.forEach.call(list.children, function (row) { row.style.display = row.textContent.toLowerCase().includes(text) ? '' : 'none'; });
+                } });
+                // A group that empties out between events would otherwise be impossible to add ahead of time.
+                var extra = el('input', { type: 'text', placeholder: 'Group name exactly as in the playlist', className: 'emby-input', ariaLabel: 'Add a group by name' });
+                return el('div', { className: 'ls-block' }, [el('div', { className: 'inputLabel', textContent: 'Channel groups' }), search, list,
+                    el('div', { className: 'ls-range' }, [extra, button('Add group by name', function () {
+                        var name = extra.value.trim();
+                        if (name && !section.Groups.some(function (x) { return x.toLowerCase() === name.toLowerCase(); })) { section.Groups.push(name); render(); }
+                    })])]);
+            }
+
+            function hoursEditor(section) {
+                return el('div', { className: 'ls-block' }, [el('div', { className: 'inputLabel', textContent: 'Hours' })].concat(section.Hours.map(function (range, index) {
+                    return el('div', { className: 'ls-range' }, [
+                        el('input', { type: 'time', value: range.Start, ariaLabel: 'Start', onchange: function () { range.Start = this.value; } }), 'to',
+                        el('input', { type: 'time', value: range.End, ariaLabel: 'End', onchange: function () { range.End = this.value; } })
+                    ].concat(days.map(function (day) {
+                        return el('label', {}, [el('input', { type: 'checkbox', checked: range.Days.includes(day), onchange: function () {
+                            range.Days = range.Days.filter(function (d) { return d !== day; }).concat(this.checked ? [day] : []);
+                        } }), day.slice(0, 3)]);
+                    }), [button('Remove', function () { section.Hours.splice(index, 1); render(); })]));
+                }), [button('Add time range', function () { section.Hours.push({ Start: '18:00', End: '22:00', Days: days.slice() }); render(); }),
+                    el('div', { className: 'fieldDescription', textContent: 'An end earlier than the start runs past midnight into the next day.' })]));
+            }
+
+            function preview(section) {
+                var when = el('input', { type: 'datetime-local', ariaLabel: 'Preview time' });
+                var out = el('div', { className: 'ls-preview' });
+                return el('div', { className: 'ls-block' }, [
+                    el('div', { className: 'ls-range' }, [button('Preview', function () {
+                        var wrong = problem(section);
+                        if (wrong) { out.textContent = wrong; return; }
+                        out.textContent = 'Loading…';
+                        ApiClient.ajax({
+                            type: 'POST', url: ApiClient.getUrl('LiveSections/Preview'), contentType: 'application/json', dataType: 'json',
+                            data: JSON.stringify({ Section: section, TimeZoneId: config.TimeZoneId, At: when.value })
+                        }).then(function (r) {
+                            out.textContent = '';
+                            var clock = r.At.replace('T', ' ');
+                            if (!section.Enabled) { out.append(el('p', { textContent: 'This section is turned off, so its row stays hidden.' })); }
+                            if (!r.InsideHours) { out.append(el('p', { textContent: 'Hidden at ' + clock + ', which is outside the chosen hours.' })); return; }
+                            if (!r.Cards.length) { out.append(el('p', { textContent: 'Nothing to show at ' + clock + ', so the row stays hidden.' })); return; }
+                            out.append(el('p', { textContent: 'At ' + clock + ':' }), el('ul', {}, r.Cards.map(function (c) {
+                                var state = { Live: 'On now', Upcoming: 'Starts ' + (c.Start || '').replace('T', ' '), ChannelOnly: 'No guide data' }[c.State];
+                                return el('li', { textContent: c.Title + ' (' + c.Channel + ') – ' + state });
+                            })));
+                        }, function () { out.textContent = "The preview didn't load. Check the title pattern, then the server log."; });
+                    }), 'at', when]),
+                    el('div', { className: 'fieldDescription', textContent: 'Leave the time empty for now. It is read in the time zone above.' }), out]);
+            }
+
+            function card(section, index) {
+                var event = section.Visibility === 'WhenEventsAir';
+                var title = el('h3', { textContent: section.Name || 'New section' });
+                return el('div', { className: 'ls-card' }, [
+                    el('div', { className: 'ls-head' }, [title, button('Remove section', function () {
+                        if (section.CollectionId === emptyId || confirm('Remove "' + section.Name + '"? Its row disappears for everyone.')) { config.Sections.splice(index, 1); render(); }
+                    })]),
+                    checkbox('Enabled', section.Enabled, function (on) { section.Enabled = on; }),
+                    field('Name', el('input', { type: 'text', value: section.Name, oninput: function () { section.Name = this.value; title.textContent = this.value || 'New section'; } })),
+                    groupPicker(section),
+                    field('Show this row', select([['WhenEventsAir', 'When events air'], ['Always', 'Always'], ['DuringHours', 'During set hours']], section.Visibility, function (value) {
+                        section.IncludeChannelsWithoutGuide = value !== 'WhenEventsAir';
+                        section.Visibility = value;
+                        if (value === 'DuringHours' && !section.Hours.length) { section.Hours.push({ Start: '06:00', End: '09:00', Days: days.slice() }); }
+                        render();
+                    }), event ? 'For games and other events. The row is hidden when nothing is on or starting soon.' : "For news, weather and other channels that are always on. Shows what's on now on each channel."),
+                    event ? field('Show events starting within (minutes)', el('input', { type: 'number', min: 0, max: 1440, value: section.StartingSoonMinutes, oninput: function () { section.StartingSoonMinutes = this.value === '' ? NaN : Number(this.value); } })) : '',
+                    event ? field('When an event runs past its guide end time', select([['KeepUntilChannelRemoved', 'Keep it until its channel is removed'], ['FollowGuide', 'Remove it at the guide end time']], section.Overrun, function (value) { section.Overrun = value; })) : '',
+                    section.Visibility === 'DuringHours' ? hoursEditor(section) : '',
+                    checkbox('Include channels that have no guide data', section.IncludeChannelsWithoutGuide, function (on) { section.IncludeChannelsWithoutGuide = on; }),
+                    field('Ignore programs whose title matches (optional)', el('input', { type: 'text', value: section.ExcludeTitlePattern, placeholder: '^(No event|Game complete)', oninput: function () { section.ExcludeTitlePattern = this.value; } }), 'A regular expression, for placeholder programs in the guide.'),
+                    preview(section)]);
+            }
+
+            function render() {
+                var host = page.querySelector('.ls-sections');
+                host.textContent = '';
+                config.Sections.forEach(function (section, index) { host.append(card(section, index)); });
+            }
+
+            function getJson(route) { return ApiClient.getJSON(ApiClient.getUrl(route)); }
+
+            page.querySelector('.ls-add').addEventListener('click', function () {
+                config.Sections.push({ Id: newId(), Name: '', Enabled: true, Groups: [], Visibility: 'WhenEventsAir', StartingSoonMinutes: 30, Overrun: 'KeepUntilChannelRemoved', IncludeChannelsWithoutGuide: false, ExcludeTitlePattern: '', Hours: [], CollectionId: emptyId });
+                render();
+                page.querySelector('.ls-sections').lastChild.scrollIntoView({ behavior: 'smooth' });
+            });
+
+            page.querySelector('#lsZone').addEventListener('change', function () { config.TimeZoneId = this.value; });
+            page.querySelector('#lsFresh').addEventListener('change', function () { config.AlwaysDownloadGuide = this.checked; });
+
+            page.querySelector('.ls-form').addEventListener('submit', function (e) {
+                e.preventDefault();
+                var wrong = config.Sections.map(problem).filter(Boolean)[0];
+                showError(wrong);
+                if (wrong) return;
+                Dashboard.showLoadingMsg();
+                ApiClient.updatePluginConfiguration(pluginId, config).then(function (result) {
+                    Dashboard.processPluginConfigurationUpdateResult(result);
+                }, function () {
+                    Dashboard.hideLoadingMsg();
+                    showError("Jellyfin didn't accept these settings. Check any title patterns, then the server log.");
+                });
+            });
+
+            page.addEventListener('pageshow', function () {
+                Dashboard.showLoadingMsg();
+                showError('');
+                Promise.all([
+                    ApiClient.getPluginConfiguration(pluginId), getJson('LiveSections/TimeZones'),
+                    getJson('LiveSections/Groups')
+                ]).then(function (r) {
+                    config = r[0];
+                    groups = r[2];
+                    var zone = page.querySelector('#lsZone');
+                    zone.textContent = '';
+                    r[1].forEach(function (z, i) {
+                        zone.append(el('option', { value: i ? z.Id : '', textContent: (i ? z.Id : 'Server time zone: ' + z.Id) + ' (now ' + z.CurrentTime + ')' }));
+                    });
+                    zone.value = config.TimeZoneId;
+                    page.querySelector('#lsFresh').checked = config.AlwaysDownloadGuide;
+                    render();
+                }).catch(function () { showError("The settings didn't load. Reload the page or check the server log."); })
+                    .then(function () { Dashboard.hideLoadingMsg(); });
+            });
+        })();
+    </script>
+</div>
