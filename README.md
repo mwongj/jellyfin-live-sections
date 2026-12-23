@@ -1,5 +1,7 @@
 # Live Sections
 
+![Live Sections](assets/live-sections-logo.jpeg)
+
 A Jellyfin plugin that turns Live TV channel groups into home rows for [Moonfin](https://github.com/Moonfin-Client/Moonfin-Core).
 
 - **Events**, such as NFL or NBA games: the row shows only while something is on or starting soon, and hides when nothing is.

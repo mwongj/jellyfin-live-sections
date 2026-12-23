@@ -12,6 +12,7 @@ const plugin = JSON.parse(readFileSync(file, 'utf8'))[0] ?? {
   description: 'Home rows built from Live TV channel groups, for Moonfin. Event rows show only while something is on or starting soon. Rows for news, weather and other always-on channels show all day or during set hours.',
   owner: 'mwongj',
   category: 'Live TV',
+  imageUrl: 'https://raw.githubusercontent.com/mwongj/jellyfin-live-sections/main/assets/live-sections-logo.jpeg',
   versions: [],
 };
 const entry = {
