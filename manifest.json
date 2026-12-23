@@ -1,1 +1,20 @@
-[]
+[
+  {
+    "guid": "4b0d5b57-0b7c-4c56-9d0e-6f7f2f0c9a31",
+    "name": "Live Sections",
+    "overview": "Live TV home rows built from channel groups",
+    "description": "Home rows built from Live TV channel groups, for Moonfin. Event rows show only while something is on or starting soon. Rows for news, weather and other always-on channels show all day or during set hours.",
+    "owner": "mwongj",
+    "category": "Live TV",
+    "versions": [
+      {
+        "version": "1.0.0.0",
+        "changelog": "**Full Changelog**: https://github.com/mwongj/jellyfin-live-sections/commits/v1.0.0.0",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://github.com/mwongj/jellyfin-live-sections/releases/download/v1.0.0.0/live-sections_1.0.0.0.zip",
+        "checksum": "f51b8f5888aeb86393f803ede102e271",
+        "timestamp": "2026-12-23T19:50:07Z"
+      }
+    ]
+  }
+]
